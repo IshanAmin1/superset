@@ -18,7 +18,7 @@
  */
 import 'src/public-path';
 
-import { Suspense, useCallback, useEffect, useRef } from 'react';
+import { Suspense, useEffect } from 'react';
 import { lazyWithRetry } from 'src/utils/lazyWithRetry';
 import { createRoot, type Root } from 'react-dom/client';
 import { BrowserRouter as Router, Route } from 'react-router-dom';
@@ -52,6 +52,7 @@ import {
   embeddedApi,
   getLoadTrackerInput,
   markDashboardLoadFailed,
+  subscribeDashboardLoadFailed,
 } from './api';
 import { getDataMaskChangeTrigger } from './utils';
 import {
@@ -123,8 +124,6 @@ export const EmbeddedLazyDashboardPage = () => {
   const uiConfig = useUiConfig();
   const emitDataMasks = uiConfig?.emitDataMasks;
   const emitLoadEvents = uiConfig?.emitLoadEvents;
-  // Set by the load event effect below, so a load failure can be sent at once.
-  const emitLoadChangesRef = useRef<() => void>();
 
   // Emit data mask changes to the parent window. Subscribing inside an effect
   // (rather than during render) ensures the unsubscribe runs on unmount,
@@ -183,29 +182,25 @@ export const EmbeddedLazyDashboardPage = () => {
       });
     };
 
-    // Send the starting status right away, then follow the store.
+    // Send the starting status right away, then follow the store and the
+    // dashboard load failure, which is kept outside the store.
     emitLoadChanges();
-    emitLoadChangesRef.current = emitLoadChanges;
-    const unsubscribe = store.subscribe(emitLoadChanges);
+    const unsubscribeStore = store.subscribe(emitLoadChanges);
+    const unsubscribeLoadFailed = subscribeDashboardLoadFailed(emitLoadChanges);
     return () => {
-      emitLoadChangesRef.current = undefined;
-      unsubscribe();
+      unsubscribeStore();
+      unsubscribeLoadFailed();
     };
   }, [emitLoadEvents]);
 
-  // The dashboard failed to load: report 'failed' instead of 'loading' forever.
-  const handleLoadError = useCallback(() => {
-    markDashboardLoadFailed();
-    emitLoadChangesRef.current?.();
-  }, []);
-
-  // The error boundary sits here, not around this component, so the load
-  // event subscription above outlives a dashboard that throws.
+  // A dashboard that fails to load reports 'failed' instead of 'loading'
+  // forever. The error boundary sits here, not around this component, so the
+  // load event subscription above outlives a dashboard that throws.
   return (
-    <ErrorBoundary onError={handleLoadError}>
+    <ErrorBoundary onError={markDashboardLoadFailed}>
       <LazyDashboardPage
         idOrSlug={bootstrapData.embedded!.dashboard_id}
-        onLoadError={handleLoadError}
+        onLoadError={markDashboardLoadFailed}
       />
     </ErrorBoundary>
   );

@@ -141,6 +141,7 @@ jest.mock('./EmbeddedContextProviders', () => ({
 
 const mockGetDashboardLoadState = jest.fn();
 const mockLoadFailed = { current: false };
+const mockLoadFailedListeners = new Set<() => void>();
 jest.mock('./api', () => ({
   embeddedApi: { getDashboardLoadState: mockGetDashboardLoadState },
   getLoadTrackerInput: () => ({
@@ -148,7 +149,15 @@ jest.mock('./api', () => ({
     dashboardLoadFailed: mockLoadFailed.current,
   }),
   markDashboardLoadFailed: () => {
+    if (mockLoadFailed.current) return;
     mockLoadFailed.current = true;
+    mockLoadFailedListeners.forEach(listener => listener());
+  },
+  subscribeDashboardLoadFailed: (listener: () => void) => {
+    mockLoadFailedListeners.add(listener);
+    return () => {
+      mockLoadFailedListeners.delete(listener);
+    };
   },
 }));
 
@@ -217,6 +226,7 @@ beforeEach(() => {
   mockUiConfig.emitLoadEvents = false;
   mockStoreState.current = { dataMask: {} };
   mockLoadFailed.current = false;
+  mockLoadFailedListeners.clear();
   mockErrorBoundaryProps.current = undefined;
   mockSubscribe.mockClear();
   mockUnsubscribe.mockClear();
