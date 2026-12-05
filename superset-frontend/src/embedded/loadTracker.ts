@@ -150,7 +150,11 @@ function hasFilterValue(value: unknown): boolean {
   return (
     value !== undefined &&
     value !== null &&
-    !(Array.isArray(value) && value.every(v => v === null))
+    !(
+      Array.isArray(value) &&
+      (value.length === 0 ||
+        (value.length === 2 && value.every(v => v === null)))
+    )
   );
 }
 
