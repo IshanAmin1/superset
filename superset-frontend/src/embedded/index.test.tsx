@@ -123,10 +123,14 @@ jest.mock('src/components/MessageToasts/actions', () => ({
 }));
 
 // Keeps the props the page gives the error boundary, so a test can play a
-// dashboard that throws.
-const mockErrorBoundaryProps: { current?: { onError?: () => void } } = {};
+// dashboard that throws, or reach the dashboard element it wraps.
+type MockErrorBoundaryProps = {
+  onError?: () => void;
+  children?: { props: { onLoadError?: (error: unknown) => void } };
+};
+const mockErrorBoundaryProps: { current?: MockErrorBoundaryProps } = {};
 jest.mock('src/components', () => ({
-  ErrorBoundary: (props: { onError?: () => void }) => {
+  ErrorBoundary: (props: MockErrorBoundaryProps) => {
     mockErrorBoundaryProps.current = props;
     return null;
   },
@@ -620,14 +624,51 @@ test('sends failed when the dashboard fails to load', async () => {
   ]);
 });
 
-test('stops listening to the store when the page is removed', async () => {
+// The 403/404 page is rendered, not thrown, so it reaches the page through
+// DashboardPage's onLoadError rather than the error boundary.
+test('sends failed when the dashboard reports a load error', async () => {
+  mockUiConfig.emitLoadEvents = true;
+  await renderEmbeddedPage();
+  mockEmit.mockClear();
+
+  const { act } = require('react');
+  act(() => {
+    mockErrorBoundaryProps.current!.children!.props.onLoadError!(
+      new Error('Forbidden'),
+    );
+  });
+
+  expect(mockEmit.mock.calls).toEqual([
+    [
+      'observeDashboardLoad',
+      { status: 'failed', totalCharts: 0, loadedCharts: 0, failedCharts: 0 },
+    ],
+  ]);
+});
+
+test('sends failed at once when the dashboard failed before the page listened', async () => {
+  mockUiConfig.emitLoadEvents = true;
+  mockLoadFailed.current = true;
+  await renderEmbeddedPage();
+
+  expect(mockEmit.mock.calls).toEqual([
+    [
+      'observeDashboardLoad',
+      { status: 'failed', totalCharts: 0, loadedCharts: 0, failedCharts: 0 },
+    ],
+  ]);
+});
+
+test('stops listening to the store and load failures when the page is removed', async () => {
   mockUiConfig.emitLoadEvents = true;
   const { unmount } = await renderEmbeddedPage();
   expect(mockUnsubscribe).not.toHaveBeenCalled();
+  expect(mockLoadFailedListeners.size).toBe(1);
 
   unmount();
 
   expect(mockUnsubscribe).toHaveBeenCalledTimes(1);
+  expect(mockLoadFailedListeners.size).toBe(0);
 });
 
 // Hosts call this to read the load state, and a failed call is how they tell

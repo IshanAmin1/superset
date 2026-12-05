@@ -212,6 +212,36 @@ test('getDashboardLoadState reports failed once the dashboard failed to load', (
   });
 });
 
+test('markDashboardLoadFailed tells subscribers once, after the flag is set', () => {
+  jest.isolateModules(() => {
+    const api = require('./api');
+    mockGetState.mockReturnValue({ dataMask: {} });
+    // Listeners read the load state, so it must already be failed.
+    const seen: string[] = [];
+    api.subscribeDashboardLoadFailed(() => {
+      seen.push(api.embeddedApi.getDashboardLoadState().status);
+    });
+
+    api.markDashboardLoadFailed();
+    api.markDashboardLoadFailed();
+
+    expect(seen).toEqual(['failed']);
+  });
+});
+
+test('subscribeDashboardLoadFailed returns an unsubscribe', () => {
+  jest.isolateModules(() => {
+    const api = require('./api');
+    const listener = jest.fn();
+    const unsubscribe = api.subscribeDashboardLoadFailed(listener);
+
+    unsubscribe();
+    api.markDashboardLoadFailed();
+
+    expect(listener).not.toHaveBeenCalled();
+  });
+});
+
 // jsdom does no layout, so the geometry is stubbed. The markers are the same
 // constants the components render, so a rename breaks this fixture too.
 function layOut({

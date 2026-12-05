@@ -290,6 +290,76 @@ test('summarizeLoadState is failed when the dashboard failed to load', () => {
   });
 });
 
+test('summarizeLoadState ignores a divider in the native filters', () => {
+  // Dividers share the filters map but are never applied, so one with a
+  // value and no extraFormData must not hold the status at loading.
+  const loaded = makeState({ charts: { 1: { status: 'success' } } });
+  const state = {
+    ...loaded,
+    nativeFilters: {
+      filters: {
+        'NATIVE_FILTER_DIVIDER-1': {
+          id: 'NATIVE_FILTER_DIVIDER-1',
+          type: 'DIVIDER',
+        },
+      },
+    },
+    dataMask: {
+      'NATIVE_FILTER_DIVIDER-1': {
+        id: 'NATIVE_FILTER_DIVIDER-1',
+        filterState: { value: ['CA'] },
+        extraFormData: {},
+      },
+    },
+  } as unknown as LoadTrackerInput;
+  expect(summarizeLoadState(state).status).toBe('ready');
+});
+
+test('summarizeLoadState waits while any one of several filters is pending', () => {
+  const loaded = makeState({ charts: { 1: { status: 'success' } } });
+  const state = {
+    ...loaded,
+    nativeFilters: {
+      filters: {
+        'NATIVE_FILTER-1': { id: 'NATIVE_FILTER-1', type: 'NATIVE_FILTER' },
+        'NATIVE_FILTER-2': { id: 'NATIVE_FILTER-2', type: 'NATIVE_FILTER' },
+      },
+    },
+    dataMask: {
+      // Applied
+      'NATIVE_FILTER-1': {
+        id: 'NATIVE_FILTER-1',
+        filterState: { value: ['CA'] },
+        extraFormData: { filters: [{ col: 'state', op: 'IN', val: ['CA'] }] },
+      },
+      // Not applied yet
+      'NATIVE_FILTER-2': {
+        id: 'NATIVE_FILTER-2',
+        filterState: { value: ['boy'] },
+        extraFormData: {},
+      },
+    },
+  } as unknown as LoadTrackerInput;
+  expect(summarizeLoadState(state).status).toBe('loading');
+});
+
+test('summarizeLoadState is failed even after the dashboard and its charts loaded', () => {
+  // The error boundary can fire after hydration (e.g. a component throws
+  // while rendering), when the store already holds a loaded dashboard.
+  const state = {
+    ...makeState({
+      charts: { 1: { status: 'success' }, 2: { status: 'failed' } },
+    }),
+    dashboardLoadFailed: true,
+  };
+  expect(summarizeLoadState(state)).toEqual({
+    status: 'failed',
+    totalCharts: 0,
+    loadedCharts: 0,
+    failedCharts: 0,
+  });
+});
+
 // Step 3: advanceTracker
 // Each call passes the previous `next` plus a new state, like store updates
 // over time. loadEvent null = no load message to send.
@@ -506,6 +576,25 @@ test('advanceTracker names a chart placed twice after its visible copy', () => {
     }),
   );
   expect(failures.map(f => f.chartName)).toEqual(['Visible']);
+});
+
+test('advanceTracker moves ready to failed when the dashboard fails later', () => {
+  const loaded = makeState({
+    charts: { 1: { status: 'success' }, 2: { status: 'success' } },
+  });
+  const first = advanceTracker(undefined, loaded);
+  expect(first.loadEvent?.status).toBe('ready');
+
+  const second = advanceTracker(first.next, {
+    ...loaded,
+    dashboardLoadFailed: true,
+  });
+  expect(second.loadEvent).toEqual({
+    status: 'failed',
+    totalCharts: 0,
+    loadedCharts: 0,
+    failedCharts: 0,
+  });
 });
 
 test('advanceTracker does not modify the previous state', () => {
