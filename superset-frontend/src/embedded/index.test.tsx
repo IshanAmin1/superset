@@ -122,7 +122,15 @@ jest.mock('src/components/MessageToasts/actions', () => ({
   addDangerToast: jest.fn(() => ({ type: 'ADD_TOAST' })),
 }));
 
-jest.mock('src/components', () => ({ ErrorBoundary: () => null }));
+// Keeps the props the page gives the error boundary, so a test can play a
+// dashboard that throws.
+const mockErrorBoundaryProps: { current?: { onError?: () => void } } = {};
+jest.mock('src/components', () => ({
+  ErrorBoundary: (props: { onError?: () => void }) => {
+    mockErrorBoundaryProps.current = props;
+    return null;
+  },
+}));
 
 jest.mock('src/components/MessageToasts/ToastContainer', () => () => null);
 
@@ -132,8 +140,16 @@ jest.mock('./EmbeddedContextProviders', () => ({
 }));
 
 const mockGetDashboardLoadState = jest.fn();
+const mockLoadFailed = { current: false };
 jest.mock('./api', () => ({
   embeddedApi: { getDashboardLoadState: mockGetDashboardLoadState },
+  getLoadTrackerInput: () => ({
+    ...mockStoreState.current,
+    dashboardLoadFailed: mockLoadFailed.current,
+  }),
+  markDashboardLoadFailed: () => {
+    mockLoadFailed.current = true;
+  },
 }));
 
 jest.mock('./originValidation', () => ({ validateMessageEvent: () => true }));
@@ -200,6 +216,8 @@ beforeEach(() => {
   mockGetMeWithRole.mockResolvedValue({ result: { roles: {} } });
   mockUiConfig.emitLoadEvents = false;
   mockStoreState.current = { dataMask: {} };
+  mockLoadFailed.current = false;
+  mockErrorBoundaryProps.current = undefined;
   mockSubscribe.mockClear();
   mockUnsubscribe.mockClear();
   mockEmit.mockClear();
@@ -533,7 +551,7 @@ test('sends load status changes and chart failures when emitLoadEvents is on', a
   ]);
 });
 
-test('ignores store changes that do not touch the charts, layout, tabs or dashboard', async () => {
+test('ignores store changes that do not touch the slices the tracker reads', async () => {
   mockUiConfig.emitLoadEvents = true;
   mockStoreState.current = failedDashboardState;
   await renderEmbeddedPage();
@@ -541,10 +559,10 @@ test('ignores store changes that do not touch the charts, layout, tabs or dashbo
   const { advanceTracker } = require('./loadTracker');
   advanceTracker.mockClear();
 
-  // Only the filters change; every slice the tracker reads is the same object.
+  // Only edit mode changes; every slice the tracker reads is the same object.
   mockStoreState.current = {
     ...failedDashboardState,
-    dataMask: { 'NATIVE_FILTER-1': {} },
+    dashboardState: { ...failedDashboardState.dashboardState, editMode: true },
   };
   notifyStore();
 
@@ -555,27 +573,42 @@ test('ignores store changes that do not touch the charts, layout, tabs or dashbo
 // a chart finishing changes only `charts`, a tab switch only `activeTabs`.
 test.each([
   ['charts', { charts: { ...failedDashboardState.charts } }],
-  [
-    'layout',
-    { dashboardLayout: { ...failedDashboardState.dashboardLayout } },
-  ],
+  ['layout', { dashboardLayout: { ...failedDashboardState.dashboardLayout } }],
   ['open tabs', { dashboardState: { activeTabs: ['TAB-1'] } }],
   ['dashboard id', { dashboardInfo: { id: 11 } }],
-])(
-  'runs the tracker when only the %s change',
-  async (_slice, changedSlice) => {
-    mockUiConfig.emitLoadEvents = true;
-    mockStoreState.current = failedDashboardState;
-    await renderEmbeddedPage();
-    const { advanceTracker } = require('./loadTracker');
-    advanceTracker.mockClear();
+  ['native filters', { nativeFilters: { filters: {} } }],
+  ['data mask', { dataMask: { 'NATIVE_FILTER-1': {} } }],
+])('runs the tracker when only the %s change', async (_slice, changedSlice) => {
+  mockUiConfig.emitLoadEvents = true;
+  mockStoreState.current = failedDashboardState;
+  await renderEmbeddedPage();
+  const { advanceTracker } = require('./loadTracker');
+  advanceTracker.mockClear();
 
-    mockStoreState.current = { ...failedDashboardState, ...changedSlice };
-    notifyStore();
+  mockStoreState.current = { ...failedDashboardState, ...changedSlice };
+  notifyStore();
 
-    expect(advanceTracker).toHaveBeenCalledTimes(1);
-  },
-);
+  expect(advanceTracker).toHaveBeenCalledTimes(1);
+});
+
+test('sends failed when the dashboard fails to load', async () => {
+  mockUiConfig.emitLoadEvents = true;
+  await renderEmbeddedPage();
+  mockEmit.mockClear();
+
+  // No store change comes with the failure; the page sends it at once.
+  const { act } = require('react');
+  act(() => {
+    mockErrorBoundaryProps.current!.onError!();
+  });
+
+  expect(mockEmit.mock.calls).toEqual([
+    [
+      'observeDashboardLoad',
+      { status: 'failed', totalCharts: 0, loadedCharts: 0, failedCharts: 0 },
+    ],
+  ]);
+});
 
 test('stops listening to the store when the page is removed', async () => {
   mockUiConfig.emitLoadEvents = true;

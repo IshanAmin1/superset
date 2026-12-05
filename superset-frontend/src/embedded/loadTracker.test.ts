@@ -228,6 +228,68 @@ test('summarizeLoadState is ready when every chart loaded', () => {
   expect(summarizeLoadState(state).status).toBe('ready');
 });
 
+// A native filter whose applied mask has `value` and `extraFormData`.
+const withFilter = (
+  state: LoadTrackerInput,
+  value: unknown,
+  extraFormData: Record<string, unknown> = {},
+): LoadTrackerInput =>
+  ({
+    ...state,
+    nativeFilters: {
+      filters: {
+        'NATIVE_FILTER-1': { id: 'NATIVE_FILTER-1', type: 'NATIVE_FILTER' },
+      },
+    },
+    dataMask: {
+      'NATIVE_FILTER-1': {
+        id: 'NATIVE_FILTER-1',
+        filterState: { value },
+        extraFormData,
+      },
+    },
+  }) as unknown as LoadTrackerInput;
+
+test('summarizeLoadState waits for a default filter value to be applied', () => {
+  // The charts finished, but the default value is not a query filter yet,
+  // so they are about to query again with it.
+  const loaded = makeState({
+    charts: { 1: { status: 'success' }, 2: { status: 'success' } },
+  });
+  expect(summarizeLoadState(withFilter(loaded, ['CA'])).status).toBe('loading');
+  expect(
+    summarizeLoadState(
+      withFilter(loaded, ['CA'], {
+        filters: [{ col: 'state', op: 'IN', val: ['CA'] }],
+      }),
+    ).status,
+  ).toBe('ready');
+});
+
+test('summarizeLoadState does not wait for a filter without a value', () => {
+  const loaded = makeState({ charts: { 1: { status: 'success' } } });
+  expect(summarizeLoadState(withFilter(loaded, undefined)).status).toBe(
+    'ready',
+  );
+  expect(summarizeLoadState(withFilter(loaded, null)).status).toBe('ready');
+  expect(summarizeLoadState(withFilter(loaded, [null, null])).status).toBe(
+    'ready',
+  );
+});
+
+test('summarizeLoadState is failed when the dashboard failed to load', () => {
+  const state = {
+    ...makeState({ hydrated: false }),
+    dashboardLoadFailed: true,
+  };
+  expect(summarizeLoadState(state)).toEqual({
+    status: 'failed',
+    totalCharts: 0,
+    loadedCharts: 0,
+    failedCharts: 0,
+  });
+});
+
 // Step 3: advanceTracker
 // Each call passes the previous `next` plus a new state, like store updates
 // over time. loadEvent null = no load message to send.

@@ -201,6 +201,17 @@ test('getDashboardLoadState summarizes the charts in the store', () => {
   });
 });
 
+test('getDashboardLoadState reports failed once the dashboard failed to load', () => {
+  // A fresh module, so the failure flag does not leak into other tests.
+  jest.isolateModules(() => {
+    const api = require('./api');
+    mockGetState.mockReturnValue({ dataMask: {} });
+    api.markDashboardLoadFailed();
+
+    expect(api.embeddedApi.getDashboardLoadState().status).toBe('failed');
+  });
+});
+
 // jsdom does no layout, so the geometry is stubbed. The markers are the same
 // constants the components render, so a rename breaks this fixture too.
 function layOut({
