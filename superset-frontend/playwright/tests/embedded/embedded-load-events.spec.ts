@@ -356,9 +356,14 @@ test.describe('Embedded dashboard load events', () => {
     const embeddedPage = new EmbeddedPage(page);
     // A valid token, but for the other dashboard, so the iframe's dashboard
     // request is denied and the dashboard itself never loads.
-    await embeddedPage.exposeTokenFetcher(async () =>
-      getGuestToken(page, readyDashboardId, { accessToken }),
-    );
+    const guestToken = await getGuestToken(page, readyDashboardId, {
+      accessToken,
+    });
+    // The admin session cookie would reach the iframe and could load the
+    // dashboard as admin (see the note in pivot-collapse-state.spec.ts), so
+    // only the guest token may authenticate here.
+    await page.context().clearCookies();
+    await embeddedPage.exposeTokenFetcher(async () => guestToken);
     await embeddedPage.goto({
       appUrl: appServer.url,
       uuid: embedUuid,
