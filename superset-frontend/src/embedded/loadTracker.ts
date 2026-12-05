@@ -145,7 +145,12 @@ function getVisibleCharts(state: LoadTrackerInput): number[] {
   );
 }
 
-/** Same "has a value" test the dataMask reducer uses for native filters. */
+/**
+ * Whether a native filter's value is a real selection. `[]` and the
+ * `[null, null]` cleared range are empty; `[null]` (a selected NULL) and
+ * `[null, 5]` (an open-ended range) are values. Narrower than the dataMask
+ * reducer's check, which also treats `[null]` as empty.
+ */
 function hasFilterValue(value: unknown): boolean {
   return (
     value !== undefined &&

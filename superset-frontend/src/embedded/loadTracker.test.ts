@@ -272,8 +272,22 @@ test('summarizeLoadState does not wait for a filter without a value', () => {
     'ready',
   );
   expect(summarizeLoadState(withFilter(loaded, null)).status).toBe('ready');
+  expect(summarizeLoadState(withFilter(loaded, [])).status).toBe('ready');
   expect(summarizeLoadState(withFilter(loaded, [null, null])).status).toBe(
     'ready',
+  );
+});
+
+test('summarizeLoadState waits for a selected NULL or an open range to be applied', () => {
+  // The select filter sends [null] for its NULL option (an IS NULL filter),
+  // and a range filter sends null for an open end; both are real values.
+  const loaded = makeState({ charts: { 1: { status: 'success' } } });
+  expect(summarizeLoadState(withFilter(loaded, [null])).status).toBe('loading');
+  expect(summarizeLoadState(withFilter(loaded, [null, 5])).status).toBe(
+    'loading',
+  );
+  expect(summarizeLoadState(withFilter(loaded, [3, null])).status).toBe(
+    'loading',
   );
 });
 
